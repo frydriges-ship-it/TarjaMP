@@ -12,7 +12,7 @@ public class PlayerService extends Service {
     static final int NOTICE=8;
     final LocalBinder binder=new LocalBinder();
     final ArrayList<Track> queue=new ArrayList<>();
-    MediaPlayer player; MediaSession session; AudioManager audio; AudioFocusRequest focus;
+    MediaPlayer player; android.media.audiofx.Equalizer equalizer; boolean eqEnabled; MediaSession session; AudioManager audio; AudioFocusRequest focus;
     int index=-1; boolean ready=false, playWhenReady=false, foreground=false, resumeOnFocus=false, shuffle=false, repeat=false;
     Runnable listener; String error="";
     class LocalBinder extends Binder { PlayerService service(){ return PlayerService.this; } }
@@ -48,7 +48,7 @@ public class PlayerService extends Service {
         MediaPlayer p=new MediaPlayer();player=p;
         try{
             p.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());p.setDataSource(this,current().uri);
-            p.setOnPreparedListener(mp->{if(player!=mp)return;ready=true;if(playWhenReady)resume();else publish();});
+            p.setOnPreparedListener(mp->{if(player!=mp)return;ready=true;attachEq(mp);if(playWhenReady)resume();else publish();});
             p.setOnCompletionListener(mp->{if(player!=mp)return;if(repeat)open(index);else if(shuffle||index+1<queue.size())next();else{playWhenReady=false;audio.abandonAudioFocusRequest(focus);publish();}});
             p.setOnErrorListener((mp,w,e)->{if(player==mp){error="Не удалось воспроизвести файл";playWhenReady=false;releasePlayer();publish();}return true;});
             p.prepareAsync(); publish();
@@ -61,7 +61,9 @@ public class PlayerService extends Service {
     void seek(int p){if(ready&&player!=null){player.seekTo(Math.max(0,Math.min(p,duration())));publish();}}
     void next(){if(queue.isEmpty())return;int n=(index+1)%queue.size();if(shuffle&&queue.size()>1){n=new Random().nextInt(queue.size()-1);if(n>=index)n++;}open(n);}
     void previous(){if(position()>3000){seek(0);return;}if(!queue.isEmpty())open((index-1+queue.size())%queue.size());}
-    void releasePlayer(){ready=false;if(player!=null){player.release();player=null;}}
+    void attachEq(MediaPlayer mp){try{equalizer=new android.media.audiofx.Equalizer(0,mp.getAudioSessionId());android.content.SharedPreferences a=getSharedPreferences("audio",0);eqEnabled=a.getBoolean("enabled",false);short[] r=equalizer.getBandLevelRange();for(short i=0;i<equalizer.getNumberOfBands();i++)equalizer.setBandLevel(i,(short)Math.max(r[0],Math.min(r[1],a.getInt("band"+i,0))));equalizer.setEnabled(eqEnabled);}catch(Exception e){if(equalizer!=null)try{equalizer.release();}catch(Exception ignored){}equalizer=null;}}
+    void saveEq(){if(equalizer==null)return;try{android.content.SharedPreferences.Editor e=getSharedPreferences("audio",0).edit().putBoolean("enabled",equalizer.getEnabled());for(short i=0;i<equalizer.getNumberOfBands();i++)e.putInt("band"+i,equalizer.getBandLevel(i));e.apply();}catch(Exception ignored){}}
+    void releasePlayer(){ready=false;if(equalizer!=null){try{equalizer.release();}catch(Exception ignored){}equalizer=null;}if(player!=null){player.release();player=null;}}
     void stopPlayback(){releasePlayer();queue.clear();index=-1;playWhenReady=false;audio.abandonAudioFocusRequest(focus);publish();stopForeground(STOP_FOREGROUND_REMOVE);foreground=false;stopSelf();}
     void publish(){
         Track t=current(); int state=isPlaying()?PlaybackState.STATE_PLAYING:playWhenReady&&!ready?PlaybackState.STATE_BUFFERING:t==null?PlaybackState.STATE_NONE:PlaybackState.STATE_PAUSED;
