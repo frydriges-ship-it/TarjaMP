@@ -9,7 +9,7 @@ import android.provider.*;
 import java.util.*;
 
 final class LibraryScanner {
-    interface Progress {void update(int folders,int tracks);}
+    interface Progress {void update(int folders,List<Track> tracks);}
     static final class Result {final ArrayList<Track> tracks=new ArrayList<>();String message="";}
     static final class Directory {final String id,path;Directory(String i,String p){id=i;path=p;}}
     static final Set<String> EXT=new HashSet<>(Arrays.asList("mp3","flac","wav","wave","m4a","m4b","aac","ogg","oga","opus","wma","aiff","aif","alac","ape","wv","mp2","mpa","amr","ac3","eac3","dsf","dff","au","caf","mka","3ga","3gp","mid","midi"));
@@ -17,7 +17,7 @@ final class LibraryScanner {
     static String rootPath(Context c,Uri tree,String id){if("com.android.externalstorage.documents".equals(tree.getAuthority())){String[] a=id.split(":",2);if(a.length==2){String volume=a[0].equalsIgnoreCase("primary")?Environment.getExternalStorageDirectory().getAbsolutePath():"/storage/"+a[0];return normalize(volume+(a[1].isEmpty()?"":"/"+a[1]));}}
         Uri doc=DocumentsContract.buildDocumentUriUsingTree(tree,id);String name="Музыка";try(Cursor cur=c.getContentResolver().query(doc,new String[]{DocumentsContract.Document.COLUMN_DISPLAY_NAME},null,null,null)){if(cur!=null&&cur.moveToFirst()&&cur.getString(0)!=null)name=cur.getString(0);}catch(Exception ignored){}return "/"+name.replace('/','_');
     }
-    static boolean inside(String path,String root){return root.isEmpty()||path.equals(root)||path.startsWith(root+"/");}
+    static boolean inside(String path,String root){String p=normalize(path).toLowerCase(Locale.ROOT),r=normalize(root).toLowerCase(Locale.ROOT);return r.isEmpty()||p.equals(r)||p.startsWith(r+"/");}
     static String safe(String a,String b){return a==null||a.trim().isEmpty()||a.equals("<unknown>")?b:a;}
     static String parent(String p){int i=p.lastIndexOf('/');return i>0?p.substring(0,i):"";}
     static String name(String p){int i=p.lastIndexOf('/');return i>=0?p.substring(i+1):p;}
@@ -31,8 +31,9 @@ final class LibraryScanner {
         Result r=new Result();HashMap<String,Track> index=new HashMap<>();
         if(indexed){try{readIndex(c,root,index);}catch(Exception e){if(uri.isEmpty())r.message="Не удалось прочитать системную медиатеку. Выбери папку напрямую.";}}
         if(Thread.currentThread().isInterrupted())return r;
+        if(!index.isEmpty())progress.update(0,new ArrayList<>(index.values()));
         if(!uri.isEmpty()){try{walk(c,Uri.parse(uri),root,index,r,progress);}catch(SecurityException e){r.message="Доступ к папке утрачен. Выбери её заново.";}catch(Exception e){r.message="Не удалось полностью прочитать папку. Проверь доступ.";}
-            if(r.tracks.isEmpty()&&!index.isEmpty()){r.tracks.addAll(index.values());r.message="Прямой обход не вернул файлы; показана системная медиатека.";}
+            if(r.tracks.isEmpty()&&!index.isEmpty()){r.tracks.addAll(index.values());r.message="Показана системная медиатека.";}else if(!index.isEmpty()){Set<Long> ids=new HashSet<>();for(Track t:r.tracks)ids.add(t.id);for(Track t:index.values())if(ids.add(t.id))r.tracks.add(t);}
         }else{r.tracks.addAll(index.values());if(r.tracks.isEmpty()&&r.message.isEmpty()&&!root.isEmpty())r.message="Выбранная папка не найдена в индексе. Выбери её заново для прямого сканирования.";}
         r.tracks.sort(Comparator.comparing(t->t.title,String.CASE_INSENSITIVE_ORDER));return r;
     }
@@ -52,11 +53,11 @@ final class LibraryScanner {
             try(Cursor cur=resolver.query(children,cols,null,null,null)){if(cur==null)continue;while(cur.moveToNext()&&!Thread.currentThread().isInterrupted()){
                 String id=cur.getString(0),n=cur.getString(1),mime=cur.getString(2);if(id==null||n==null)continue;n=n.replace('/','_');
                 if(DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)){todo.addLast(new Directory(id,normalize(dir.path+"/"+n)));continue;}if(!audio(n,mime))continue;
-                Uri item=DocumentsContract.buildDocumentUriUsingTree(tree,id);String full=normalize(dir.path+"/"+n);Track old=index.get(key(full));if(old!=null){r.tracks.add(new Track(old.id,old.duration,old.albumId,old.title,old.artist,old.album,item,dir.path));}else{r.tracks.add(metadata(c,item,dir.path,n));}
-                long now=SystemClock.elapsedRealtime();if(now-last>250){last=now;progress.update(folders,r.tracks.size());}
+                Uri item=DocumentsContract.buildDocumentUriUsingTree(tree,id);String full=normalize(dir.path+"/"+n);Track old=index.get(key(full));if(old!=null){r.tracks.add(new Track(old.id,old.duration,old.albumId,old.title,old.artist,old.album,old.uri,dir.path));}else{r.tracks.add(metadata(c,item,dir.path,n));}
+                long now=SystemClock.elapsedRealtime();if(now-last>800){last=now;progress.update(folders,r.tracks);}
             }}catch(SecurityException e){throw e;}catch(Exception e){r.message="Некоторые папки не удалось прочитать.";}
-            long now=SystemClock.elapsedRealtime();if(now-last>250){last=now;progress.update(folders,r.tracks.size());}
-        }progress.update(folders,r.tracks.size());
+            long now=SystemClock.elapsedRealtime();if(now-last>800){last=now;progress.update(folders,r.tracks);}
+        }progress.update(folders,r.tracks);
     }
     static Track metadata(Context c,Uri uri,String dir,String n){String title=strip(n),artist="Неизвестный артист",album=name(dir);long duration=0;MediaMetadataRetriever m=new MediaMetadataRetriever();try{m.setDataSource(c,uri);title=safe(m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE),title);artist=safe(m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST),artist);album=safe(m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM),album);String d=m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);if(d!=null)duration=Long.parseLong(d);}catch(Exception ignored){}finally{try{m.release();}catch(Exception ignored){}}return new Track(stableId(uri.toString()),duration,0,title,artist,album,uri,dir);}
 }
