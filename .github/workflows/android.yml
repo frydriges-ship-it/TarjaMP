@@ -60,14 +60,14 @@ jobs:
             export PLAYER_KEY_ALIAS="${PLAYER_KEY_ALIAS:-$LEGACY_KEY_ALIAS}"
             export PLAYER_KEY_PASSWORD="${PLAYER_KEY_PASSWORD:-$LEGACY_KEY_PASSWORD}"
             gradle --no-daemon assembleRelease
-            cp app/build/outputs/apk/release/app-release.apk TarjaMP-0.4.2.apk
+            cp app/build/outputs/apk/release/app-release.apk TarjaMP-0.4.3.apk
           else
             echo "::error::Permanent signing key is missing. Configure TARJAMP_SIGNING."
             exit 1
           fi
       - name: Verify APK certificate
         run: |
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs TarjaMP-0.4.2.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs TarjaMP-0.4.3.apk
       - uses: actions/upload-artifact@v4
         with:
           name: TarjaMP-APK
