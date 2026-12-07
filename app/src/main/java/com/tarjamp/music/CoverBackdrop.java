@@ -2,8 +2,9 @@ package com.tarjamp.music;
 import android.graphics.*;
 import android.graphics.drawable.Drawable;
 final class CoverBackdrop extends Drawable{
-    final Bitmap bitmap; final int base,tint; final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
-    CoverBackdrop(Bitmap b,int base,int tint){bitmap=b;this.base=base;this.tint=tint;}
-    public void draw(Canvas c){Rect r=getBounds();paint.setAlpha(255);paint.setShader(null);c.drawColor(base);paint.setAlpha(155);c.drawBitmap(bitmap,null,r,paint);paint.setAlpha(255);int a=(base&0xffffff)|0x77000000,b=(base&0xffffff)|0xBB000000;paint.setShader(new LinearGradient(0,r.top,0,r.bottom,new int[]{a,b,base},new float[]{0,.53f,1},Shader.TileMode.CLAMP));c.drawRect(r,paint);paint.setShader(null);}
+    final Bitmap bitmap; final int base,dim; final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+    CoverBackdrop(Bitmap b,int base,int dim){bitmap=b;this.base=base;this.dim=dim;}
+    static Bitmap prepare(Bitmap b,int blur){int size=blur==0?192:Math.max(28,140-blur);Bitmap small=Bitmap.createScaledBitmap(b,size,size,true);if(blur==0)return small;int[] a=new int[size*size],tmp=new int[a.length];small.getPixels(a,0,size,0,0,size,size);int r=Math.max(1,blur/12);for(int pass=0;pass<2;pass++){for(int y=0;y<size;y++)for(int x=0;x<size;x++){int red=0,g=0,bl=0,n=0;for(int j=-r;j<=r;j++){int xx=pass==0?Math.max(0,Math.min(size-1,x+j)):x,yy=pass==1?Math.max(0,Math.min(size-1,y+j)):y;int p=a[yy*size+xx];red+=Color.red(p);g+=Color.green(p);bl+=Color.blue(p);n++;}tmp[y*size+x]=Color.rgb(red/n,g/n,bl/n);}int[] swap=a;a=tmp;tmp=swap;}return Bitmap.createBitmap(a,size,size,Bitmap.Config.ARGB_8888);}
+    public void draw(Canvas c){Rect r=getBounds();paint.setAlpha(255);paint.setShader(null);c.drawColor(base);float scale=Math.max(r.width()/(float)bitmap.getWidth(),r.height()/(float)bitmap.getHeight());float w=bitmap.getWidth()*scale,h=bitmap.getHeight()*scale;RectF dst=new RectF(r.centerX()-w/2,r.centerY()-h/2,r.centerX()+w/2,r.centerY()+h/2);c.save();c.clipRect(r);c.drawBitmap(bitmap,null,dst,paint);int a=(base&0xffffff)|(Math.min(245,30+dim*2)<<24),b=(base&0xffffff)|(Math.min(250,110+dim)<<24);paint.setShader(new LinearGradient(0,r.top,0,Math.max(r.top+1,r.bottom),new int[]{a,b,base},new float[]{0,.55f,1},Shader.TileMode.CLAMP));c.drawRect(r,paint);paint.setShader(null);c.restore();}
     public void setAlpha(int a){} public void setColorFilter(ColorFilter f){} public int getOpacity(){return PixelFormat.OPAQUE;}
 }
